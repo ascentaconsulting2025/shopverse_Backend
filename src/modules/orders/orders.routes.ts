@@ -24,7 +24,11 @@ router.post('/place', publicRateLimiter, asyncHandler(async(req,res) => {
   if(result.error) {
     if (/Address unavailable/.test(result.error.message || '')) throw new ApiError('Address no longer available. Select another address.',409);
     if (/Cart changed|Cart or price changed|Store unavailable|Invalid cart/.test(result.error.message || '')) throw new ApiError('Cart, price or store availability changed. Refresh your cart and review it before trying again.',409);
-    if (result.error.code === 'PGRST202') throw new ApiError('Ordering is not configured yet. Please contact the shop administrator.',503,'ORDER_SETUP_REQUIRED');
+    if (/Request key already used/.test(result.error.message || '')) throw new ApiError('This request has already been used for another order.',409);
+    if (result.error.code === 'P0001' && result.error.message === 'Invalid request') throw new ApiError('Check the name, phone number and address on your saved address before trying again.',409);
+    const code = typeof result.error.code === 'string' && /^[A-Z0-9]{5,12}$/.test(result.error.code) ? result.error.code : 'UNKNOWN';
+    console.error('Order checkout failed', { stage: 'save', code });
+    if (['PGRST202','PGRST204','PGRST200','42P01','42703','42883'].includes(code)) throw new ApiError('Ordering is not configured yet. Please contact the shop administrator.',503,'ORDER_SETUP_REQUIRED');
     throw new ApiError('Could not save the order request',503);
   }
   const {data:order,error}=await supabaseAdmin.from('marketplace_store_orders').select(`${selection},business_id,order_id`).eq('id',result.data.store_order_id).maybeSingle();
