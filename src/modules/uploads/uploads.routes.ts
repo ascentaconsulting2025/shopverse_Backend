@@ -27,6 +27,7 @@ const cloudinaryFolderByImageType: Record<keyof typeof imageSpecs, string> = {
   square: 'other',
   landscape: 'other',
   banner: 'other',
+  poster: 'other',
   category: 'other',
 };
 
