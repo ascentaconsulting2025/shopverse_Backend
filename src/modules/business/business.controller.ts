@@ -3,7 +3,7 @@ import { businessAccessEnabled, businessDb, requireBusinessAccess } from '../bus
 import { createHmac } from 'node:crypto';
 import { env } from '../../config/env';
 import { getBusinessPackage, protectBusinessFields, requirePackageFeature } from '../packages/packages.service';
-import { loadCategories, loadGlobalCategories, loadPublicCategories, publicItems, hydrateCategoryNames, validateCategory } from '../categories/categories.service';
+import { loadCategories, loadGlobalCategories, publicCategories, visibleItems, hydrateCategoryNames, validateCategory, type GlobalCategories } from '../categories/categories.service';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { ApiError } from '../../utils/apiError';
 import { apiSuccess } from '../../utils/apiResponse';
@@ -68,19 +68,21 @@ const toEvent = (row: any) => ({ id: row.id, title: { en: row.event_name_en, mr:
 const toOffer = (row: any) => ({ id: row.id, title: { en: row.offer_title_en, mr: row.offer_title_mr }, description: { en: row.terms_en, mr: row.terms_mr }, discountBadge: { en: row.discount_badge_en, mr: row.discount_badge_mr }, discountPercentage: row.discount_percentage == null ? undefined : Number(row.discount_percentage), couponCode: row.coupon_code, validUntil: { en: row.validity_en, mr: row.validity_mr }, imageUrl: row.image_url || '', imagePublicId: row.image_public_id || '', isActive: row.is_active });
 const toGallery = (row: any) => ({ id: row.id, url: row.image_url, imageUrl: row.image_url, imagePublicId: row.image_public_id || '', caption: row.caption, category: row.category, categoryId: row.global_category_id ?? null, sortOrder: row.sort_order, isActive: row.is_active });
 
-async function loadProducts(businessId: string, db = supabaseAdmin) {
+// Callers that need the categories several times pass one shared request for them.
+type SharedCategories = Promise<GlobalCategories>;
+async function loadProducts(businessId: string, db = supabaseAdmin, categories?: SharedCategories) {
   const { data, error } = await db.from('products').select('*').eq('business_id', businessId).order('sort_order').order('created_at', { ascending: false });
   if (error) throw new ApiError(error.message, 400);
-  return hydrateCategoryNames(data || []);
+  return hydrateCategoryNames(data || [], await categories);
 }
 
-async function loadServices(businessId: string, db = supabaseAdmin) {
+async function loadServices(businessId: string, db = supabaseAdmin, categories?: SharedCategories) {
   const { data, error } = await db.from('services').select('*').eq('business_id', businessId).order('created_at', { ascending: false });
   if (error) return null;
-  return hydrateCategoryNames(data || []);
+  return hydrateCategoryNames(data || [], await categories);
 }
 
-async function loadContent(businessId: string, includeInactive = false, db = supabaseAdmin) {
+async function loadContent(businessId: string, includeInactive = false, db = supabaseAdmin, categories?: SharedCategories) {
   const query = (table: string) => {
     let result = db.from(table).select('*').eq('business_id', businessId).is('deleted_at', null);
     if (!includeInactive) result = result.eq('is_active', true);
@@ -93,7 +95,7 @@ async function loadContent(businessId: string, includeInactive = false, db = sup
   ]);
   const failed = [events, offers, gallery].find(result => result.error);
   if (failed?.error) throw new ApiError(failed.error.message, 400);
-  return { events: events.data || [], offers: offers.data || [], gallery: await hydrateCategoryNames(gallery.data || []) };
+  return { events: events.data || [], offers: offers.data || [], gallery: await hydrateCategoryNames(gallery.data || [], await categories) };
 }
 
 async function loadPeople(businessId: string, includeInactive = false, db = supabaseAdmin) {
@@ -224,14 +226,24 @@ export const createBusiness = asyncHandler(async (req, res) => {
 export const getBusinessBySlug = asyncHandler(async (req, res) => {
   const { data, error } = await supabaseAdmin.from('businesses').select('*').eq('slug', req.params.slug).eq('is_published', true).single();
   if (error || !data) throw new ApiError('Business not found', 404);
-  const [products, services, content, visibility, people] = await Promise.all([loadProducts(data.id), loadServices(data.id), loadContent(data.id), loadVisibility(data.id), loadPeople(data.id)]);
-  const card = toCard((await hydrateCategoryNames([data]))[0]);
+  // One trip for the business, then everything else together. Database trips are the
+  // slow part of this page, so the category list is requested once and shared.
+  const loadingCategories = loadGlobalCategories();
+  const [categories, products, services, content, visibility, people] = await Promise.all([
+    loadingCategories,
+    loadProducts(data.id, supabaseAdmin, loadingCategories),
+    loadServices(data.id, supabaseAdmin, loadingCategories),
+    loadContent(data.id, false, supabaseAdmin, loadingCategories),
+    loadVisibility(data.id),
+    loadPeople(data.id),
+  ]);
+  const card = toCard((await hydrateCategoryNames([data], categories))[0]);
   delete card.themeDraft;
-  const [visibleProducts,visibleServices]=await Promise.all([publicItems(data.id,'product',products),publicItems(data.id,'service',services||[])]);
+  const visibleProducts = visibleItems(products, categories), visibleServices = visibleItems(services || [], categories);
   res.json(apiSuccess({
     ...card,
     sectionVisibility: { products: visibility.products, services: visibility.services, offers: visibility.special_offers, gallery: visibility.photo_gallery, events: visibility.upcoming_events },
-    categories: await loadPublicCategories(visibleProducts,visibleServices),
+    categories: publicCategories(categories,visibleProducts,visibleServices),
     products: visibleProducts.map(toProduct),
     services: visibleServices.map(toService),
     events: content.events.map(toEvent), offers: content.offers.map(toOffer), gallery: content.gallery.map(toGallery),
