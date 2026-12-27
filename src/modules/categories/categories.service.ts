@@ -33,6 +33,7 @@ export function withAvailability(rows: any[]) {
   return {...category, visibility: row.is_published, image: row.image_url, parent_category: row.parent_id, available: available(row)};
  });
 }
+export type GlobalCategories = Awaited<ReturnType<typeof loadGlobalCategories>>;
 export async function loadGlobalCategories() {
  // Supabase's default response limit is 1000. Fetch every page so deep/imported trees remain complete.
  const rows: any[] = [];
@@ -90,11 +91,15 @@ export async function publicItems(businessId: string, _type: CategoryType, items
  if(error) throw new ApiError('Unable to load business',503);
  if(!data?.is_published) return [];
  const categories=await loadGlobalCategories();
+ return visibleItems(items,categories);
+}
+/** Published items whose category, if any, is available. */
+export function visibleItems(items: any[], categories: GlobalCategories) {
  const visible = new Set(categories.filter(c=>c.available).map(c=>c.id));
  return items.filter(item=>item.is_published!==false && (!item.folder_category_id || visible.has(item.folder_category_id)));
 }
 /** Resolve names from relations on every read; old free text is only a historical fallback. */
-export async function hydrateCategoryNames<T extends Record<string, any>>(rows: T[], loadedCategories?: Awaited<ReturnType<typeof loadGlobalCategories>>): Promise<T[]> {
+export async function hydrateCategoryNames<T extends Record<string, any>>(rows: T[], loadedCategories?: GlobalCategories): Promise<T[]> {
  if(!rows.some(row=>row.folder_category_id || row.global_category_id)) return rows;
  const categories=loadedCategories ?? await loadGlobalCategories();
  const byId=new Map(categories.map(c=>[c.id,c]));
@@ -107,8 +112,8 @@ export async function hydrateCategoryNames<T extends Record<string, any>>(rows: 
 }
 
 /** Only metadata for already-public items and their ancestors is returned. */
-export async function loadPublicCategories(products: any[], services: any[]) {
- return publicCategoryProjection(await loadGlobalCategories(),products,services);
+export function publicCategories(categories: GlobalCategories, products: any[], services: any[]) {
+ return publicCategoryProjection(categories,products,services);
 }
 
 export async function loadCategoryArchitecture() {
