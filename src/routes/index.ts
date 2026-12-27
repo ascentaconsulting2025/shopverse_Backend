@@ -1,3 +1,4 @@
+import homePosterRoutes from '../modules/home-posters/home-posters.routes';
 import pickupRoutes from '../modules/fulfillment/pickup.routes';
 import pricingRoutes from '../modules/fulfillment/pricing.routes';
 import fleetRoutes from '../modules/fleet/fleet.routes';
@@ -32,6 +33,7 @@ router.use('/cart', cartRoutes);
 router.use('/orders', ordersRoutes);
 
 router.use('/explore', exploreRoutes);
+router.use('/home-posters', homePosterRoutes);
 router.use('/categories', globalCategoryRoutes);
 router.use('/auth', authRoutes);
 router.use('/businesses', categoryRoutes);

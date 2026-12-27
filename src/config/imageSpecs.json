@@ -39,6 +39,10 @@
     "width": 1600,
     "height": 900
   },
+  "poster": {
+    "width": 1080,
+    "height": 1728
+  },
   "category": {
     "width": 1200,
     "height": 900
