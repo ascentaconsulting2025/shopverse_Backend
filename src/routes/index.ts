@@ -1,3 +1,4 @@
+import shareRoutes from '../modules/share/share.routes';
 import homePosterRoutes from '../modules/home-posters/home-posters.routes';
 import pickupRoutes from '../modules/fulfillment/pickup.routes';
 import pricingRoutes from '../modules/fulfillment/pricing.routes';
@@ -34,6 +35,7 @@ router.use('/orders', ordersRoutes);
 
 router.use('/explore', exploreRoutes);
 router.use('/home-posters', homePosterRoutes);
+router.use('/share', shareRoutes);
 router.use('/categories', globalCategoryRoutes);
 router.use('/auth', authRoutes);
 router.use('/businesses', categoryRoutes);
