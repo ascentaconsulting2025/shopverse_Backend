@@ -36,3 +36,22 @@ export function protectBusinessFields(input: any, current: any, isAdmin: boolean
   input.isVerified = isAdmin ? input.isVerified ?? current?.is_verified ?? false : current?.is_verified ?? false;
   return input;
 }
+
+/**
+ * A shop created by a seller waits until an administrator makes it active. Until then
+ * its status cannot be changed by anyone else. The mark is kept in the business details,
+ * so shops that already exist, or were created by an administrator, are not affected.
+ */
+export function applyApproval(input: any, current: any, isAdmin: boolean) {
+  const waiting = current ? current.details?.awaitingApproval === true : !isAdmin;
+  const sentWaiting = input.awaitingApproval === true;
+  delete input.awaitingApproval;
+  if (!waiting) {
+    // A page opened before the approval still says "pending". Saving it must not take the shop offline.
+    if (sentWaiting && current && !isAdmin) delete input.status;
+    return input;
+  }
+  if (!isAdmin) input.status = current ? current.status : 'pending';
+  input.awaitingApproval = !(isAdmin && input.status === 'active');
+  return input;
+}

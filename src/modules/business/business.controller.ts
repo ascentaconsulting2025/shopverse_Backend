@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { businessAccessEnabled, businessDb, requireBusinessAccess } from '../business-access/access.service';
 import { createHmac } from 'node:crypto';
 import { env } from '../../config/env';
-import { getBusinessPackage, protectBusinessFields, requirePackageFeature } from '../packages/packages.service';
+import { applyApproval, getBusinessPackage, protectBusinessFields, requirePackageFeature } from '../packages/packages.service';
 import { loadCategories, loadGlobalCategories, publicCategories, visibleItems, hydrateCategoryNames, validateCategory, type GlobalCategories } from '../categories/categories.service';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { ApiError } from '../../utils/apiError';
@@ -192,6 +192,7 @@ export const createBusiness = asyncHandler(async (req, res) => {
   const user = (req as any).user;
   if (req.body.creationRequestId !== undefined) z.string().uuid().parse(req.body.creationRequestId);
   protectBusinessFields(req.body, null, !!(req as any).isAdmin);
+  applyApproval(req.body, null, !!(req as any).isAdmin);
   await validateCategory('', 'business', req.body.categoryId);
   const name = typeof req.body.businessName === 'object'
     ? req.body.businessName.en || req.body.businessName.mr
@@ -373,6 +374,7 @@ export const updateBusiness = asyncHandler(async (req, res) => {
   await validateCategory(current.id, 'business', req.body.categoryId, current.global_category_id);
   const trusted = { plan: !!(req as any).isAdmin && req.body.planId !== undefined, verification: !!(req as any).isAdmin && req.body.isVerified !== undefined };
   protectBusinessFields(req.body, current, !!(req as any).isAdmin);
+  applyApproval(req.body, current, !!(req as any).isAdmin);
   const themeChanged = ['themeConfig', 'themeDraft', 'templateId', 'themeColor', 'accentColor', 'fontFamily'].some(key =>
     req.body[key] !== undefined && JSON.stringify(req.body[key]) !== JSON.stringify(current.details?.[key]),
   );
