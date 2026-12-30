@@ -4,6 +4,7 @@ import { supabaseAdmin } from "../../config/supabaseClient";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { apiSuccess } from "../../utils/apiResponse";
 import { ApiError } from "../../utils/apiError";
+import { remembered } from "../../utils/publicMemory";
 const router = Router();
 const querySchema = z
   .object({
@@ -30,19 +31,16 @@ const querySchema = z
 router.get(
   "/categories",
   asyncHandler(async (req, res) => {
-    const { data, error } = await supabaseAdmin.rpc(
-      z
-        .enum(["product", "service"])
-        .default("product")
-        .parse(req.query.kind) === "service"
-        ? "explore_service_facets"
-        : "explore_facets",
-    );
-    if (error)
-      throw new ApiError(
-        "The catalog is temporarily unavailable. Please try again.",
-        503,
-      );
+    const kind = z.enum(["product", "service"]).default("product").parse(req.query.kind);
+    const data = await remembered(`categories:${kind}`, async () => {
+      const { data, error } = await supabaseAdmin.rpc(kind === "service" ? "explore_service_facets" : "explore_facets");
+      if (error)
+        throw new ApiError(
+          "The catalog is temporarily unavailable. Please try again.",
+          503,
+        );
+      return data;
+    });
     res.json(apiSuccess(data));
   }),
 );
