@@ -1,3 +1,4 @@
+import { remembered } from '../../utils/publicMemory';
 import { z } from 'zod';
 import { businessAccessEnabled, businessDb, requireBusinessAccess } from '../business-access/access.service';
 import { createHmac } from 'node:crypto';
@@ -262,11 +263,11 @@ export const getBusinessCount = asyncHandler(async (_req, res) => {
 });
 
 /** Public marketplace feed. Only published businesses and active child records are exposed. */
-export const listMarketplace = asyncHandler(async (req, res) => {
-  const search = String(req.query.search || '').trim().toLowerCase();
-  const kind = String(req.query.kind || 'all');
-  const kinds = new Set(kind.split(','));
-  const wants = (type: string) => kinds.has('all') || kinds.has(type);
+const MARKETPLACE_KINDS = ['business', 'product', 'service', 'event', 'owner'];
+
+/** Every public shop with the chosen kinds of items. Searching happens afterwards, on the result. */
+async function loadMarketplace(kinds: Set<string>) {
+  const wants = (type: string) => kinds.has(type);
   // Bulk reads replace per-business queries; page explicitly past PostgREST's row cap.
   const readPages = async (makeQuery: () => any) => {
     const rows: any[] = [];
@@ -334,6 +335,15 @@ export const listMarketplace = asyncHandler(async (req, res) => {
       events: eventGroups.get(row.id) || [], people: peopleGroups.get(row.id) || [],
     };
   });
+  return businesses;
+}
+
+export const listMarketplace = asyncHandler(async (req, res) => {
+  const search = String(req.query.search || '').trim().toLowerCase();
+  const asked = String(req.query.kind || 'all').split(',');
+  const kinds = new Set(MARKETPLACE_KINDS.filter(kind => asked.includes('all') || asked.includes(kind)));
+  const wants = (type: string) => kinds.has(type);
+  const businesses = await remembered(`marketplace:${[...kinds].join(',')}`, () => loadMarketplace(kinds));
 
   const result = businesses.flatMap((catalog: any) => {
     const { products, services, events, people, ...business } = catalog;

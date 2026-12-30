@@ -5,6 +5,7 @@ import morgan from 'morgan';
 import { json, urlencoded } from 'express';
 import { errorHandler } from './middlewares/errorHandler';
 import routes from './routes';
+import { forgetAfterChanges } from './utils/publicMemory';
 
 const app = express();
 // Opt in only to deployment-owned proxy addresses, so forwarded client IPs are trusted narrowly.
@@ -71,6 +72,7 @@ app.use('/api/v1/auth', (req, res, next) => {
   }
   next();
 });
+app.use('/api/v1', forgetAfterChanges);
 app.use('/api/v1', routes);
 
 app.use(errorHandler);
