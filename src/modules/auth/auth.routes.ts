@@ -8,6 +8,7 @@ import { authGuard } from '../../middlewares/authGuard';
 import * as management from './userManagement';
 
 const router = Router();
+router.post('/recovery/request', management.recoveryRequestLimiter, management.requestRecovery);
 router.post('/recovery/complete', management.recoveryLimiter, management.completeRecovery);
 router.use('/admin/users', authGuard, management.requireSuperAdmin);
 router.get('/admin/users', management.listUsers);
