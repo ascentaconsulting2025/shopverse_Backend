@@ -58,11 +58,7 @@ export const mutateUser = asyncHandler(async(req,res) => {
   if(error) throw new ApiError('Could not update profile',503);
  } else {
   if(input.action==='reset' && (!user.email_verified || user.status!=='active')) throw new ApiError('Recovery requires an active account with a confirmed email',409);
-  let redirectTo:string|undefined;
-  if(input.action==='reset') {
-   redirectTo=process.env.PASSWORD_RESET_URL;
-   if(!redirectTo || !/^https:\/\//.test(redirectTo) && !/^http:\/\/localhost[:/]/.test(redirectTo)) throw new ApiError('Email recovery is not configured',503);
-  }
+  const redirectTo=input.action==='reset'?recoveryAddress():undefined;
   await audit(actor,user.id,input.action,'requested');
   try {
    const result=input.action==='reset'
@@ -76,6 +72,26 @@ export const mutateUser = asyncHandler(async(req,res) => {
   await audit(actor,user.id,input.action,'success');
  }
  res.json(apiSuccess({message:input.action==='reset'?'Recovery email accepted for delivery. The user must open the link to choose a new password.':'Account updated'}));
+});
+function recoveryAddress() {
+ const url=process.env.PASSWORD_RESET_URL;
+ if(!url || !/^https:\/\//.test(url) && !/^http:\/\/localhost[:/]/.test(url)) throw new ApiError('Email recovery is not configured',503);
+ return url;
+}
+// Kept apart from recoveryLimiter so asking for links never blocks someone from using one.
+export const recoveryRequestLimiter = rateLimit({windowMs:15*60*1000,limit:10,standardHeaders:true,legacyHeaders:false,message:{success:false,error:{message:'Too many password reset requests. Try again in 15 minutes.'}}});
+/** Lets a signed-out person ask for a recovery email. The answer never reveals whether an account exists. */
+export const requestRecovery = asyncHandler(async(req,res) => {
+ const {email}=z.object({email:z.string().trim().toLowerCase().email().max(254)}).strict().parse(req.body);
+ const redirectTo=recoveryAddress();
+ // Super Admin accounts are managed through the identity provider, as in mutateUser.
+ if(!admins().includes(email)) {
+  // Not awaited: the time taken would show whether the address is registered.
+  void createAuthClient().auth.resetPasswordForEmail(email,{redirectTo})
+   .then(({error}) => { if(error) console.error('Password recovery: email was not accepted', error.status); })
+   .catch(() => console.error('Password recovery: provider could not be reached'));
+ }
+ res.json(apiSuccess({message:'If this email has an account, a link to choose a new password is on its way.'}));
 });
 export const completeRecovery = asyncHandler(async(req,res) => {
  const input=z.object({token_hash:z.string().min(20).max(512),password:z.string().min(8).max(128)}).strict().parse(req.body);

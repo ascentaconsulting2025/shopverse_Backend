@@ -68,3 +68,23 @@ test('completion verifies recovery type, enforces policy, signs out and returns 
  assert.ok(!JSON.stringify(calls.filter(c=>c[0]==='audit')).includes('new-password'));
  await assert.rejects(run(m.completeRecovery,{body:{token_hash:'a'.repeat(64),password:'short'}}));
 });
+
+test('anyone can request a recovery email and the answer never reveals whether an account exists',async()=>{
+ const known=await run(m.requestRecovery,{body:{email:' Buyer@Example.com '}});
+ assert.deepEqual(calls,[['email','buyer@example.com',{redirectTo:'https://example.com/reset-password'}]]);
+ const errors=[],log=console.error;console.error=(...args)=>errors.push(args.join(' '));
+ try {
+  providerError={message:'secret internal provider metadata',status:429};
+  assert.deepEqual(await run(m.requestRecovery,{body:{email:'nobody@example.com'}}),known);
+  await new Promise(setImmediate);
+ } finally { console.error=log; }
+ assert.equal(errors.length,1);assert.ok(!errors[0].includes('secret')&&!errors[0].includes('nobody'));
+});
+test('recovery requests skip Super Admins and reject bad input or missing configuration',async()=>{
+ const before=process.env.ADMIN_EMAILS;process.env.ADMIN_EMAILS='Boss@example.com';
+ try { await run(m.requestRecovery,{body:{email:'boss@example.com'}}); }
+ finally { if(before===undefined)delete process.env.ADMIN_EMAILS;else process.env.ADMIN_EMAILS=before; }
+ for(const body of [{},{email:'not-an-email'},{email:'a@example.com',redirectTo:'https://evil.example'}])await assert.rejects(run(m.requestRecovery,{body}));
+ delete process.env.PASSWORD_RESET_URL;await assert.rejects(run(m.requestRecovery,{body:{email:'a@example.com'}}),e=>e.status===503);
+ assert.equal(calls.length,0);
+});
